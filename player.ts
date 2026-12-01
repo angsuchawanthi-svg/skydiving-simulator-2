@@ -1,408 +1,424 @@
 // ============================================================================
-// TYPES & INTERFACES
+// AMBIENT ENVIRONMENT DECLARATIONS (DOM-ONLY)
 // ============================================================================
 
-type GamePhase = 'START' | 'FREEFALL' | 'MALFUNCTION' | 'CANOPY' | 'DEBRIEF';
-type MalfunctionType = 'NONE' | 'LINE_TWISTS' | 'BAG_LOCK';
+declare class Error {
+    constructor(message?: string);
+}
 
-interface TrajectoryPoint {
+interface KeyboardEvent {
+    readonly code: string;
+    preventDefault(): void;
+}
+
+interface CanvasGradient {
+    addColorStop(offset: number, color: string): void;
+}
+
+interface CanvasRenderingContext2D {
+    fillStyle: string | CanvasGradient;
+    strokeStyle: string | CanvasGradient;
+    lineWidth: number;
+    font: string;
+    textAlign: 'left' | 'right' | 'center' | 'start' | 'end';
+    clearRect(x: number, y: number, w: number, h: number): void;
+    fillRect(x: number, y: number, w: number, h: number): void;
+    createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient;
+    beginPath(): void;
+    closePath(): void;
+    moveTo(x: number, y: number): void;
+    lineTo(x: number, y: number): void;
+    arc(x: number, y: number, radius: number, startAngle: number, endAngle: number): void;
+    ellipse(
+        x: number,
+        y: number,
+        radiusX: number,
+        radiusY: number,
+        rotation: number,
+        startAngle: number,
+        endAngle: number
+    ): void;
+    fill(): void;
+    stroke(): void;
+    save(): void;
+    restore(): void;
+    translate(x: number, y: number): void;
+    scale(x: number, y: number): void;
+    rotate(angle: number): void;
+    setLineDash(segments: number[]): void;
+    fillText(text: string, x: number, y: number): void;
+}
+
+interface HTMLElement {
+    style: { display: string };
+    innerHTML: string;
+    addEventListener(type: string, listener: (ev: any) => void): void;
+}
+
+declare class HTMLCanvasElement implements HTMLElement {
+    width: number;
+    height: number;
+    style: { display: string };
+    innerHTML: string;
+    getContext(contextId: '2d'): CanvasRenderingContext2D | null;
+    addEventListener(type: string, listener: (ev: any) => void): void;
+}
+
+declare const document: {
+    readonly readyState: string;
+    getElementById(id: string): HTMLElement | null;
+};
+
+declare const window: {
+    readonly innerWidth: number;
+    readonly innerHeight: number;
+    addEventListener(type: string, listener: (ev: any) => void): void;
+    requestAnimationFrame(callback: (time: number) => void): number;
+};
+
+// ============================================================================
+// DATA MODELS & ENUMS
+// ============================================================================
+
+type JumpStage = 'BRIEFING' | 'FREEFALL' | 'EMERGENCY' | 'CANOPY_FLIGHT' | 'DEBRIEF';
+type MalfunctionKind = 'NONE' | 'LINE_TWISTS' | 'HORSESHOE';
+
+interface WindProfile {
+    upperKnots: number;
+    groundKnots: number;
+}
+
+interface JumperTelemetry {
+    xMeters: number;
+    altitudeFeet: number;
+    vxMetersPerSec: number;
+    vyFeetPerSec: number;
+    bankAngleRad: number;
+    isFlaring: boolean;
+    mainDeployed: boolean;
+    reserveDeployed: boolean;
+    malfunction: MalfunctionKind;
+    malfunctionTimestamp: number | null;
+    cutawaySeconds: number | null;
+    deploymentAltitude: number | null;
+}
+
+interface JumpEvaluation {
+    deploymentPassed: boolean;
+    emergencyPassed: boolean;
+    landingPassed: boolean;
+    flarePassed: boolean;
+    targetErrorMeters: number;
+    touchdownRateFps: number;
+}
+
+interface CloudSprite {
     x: number;
-    y: number;
-    altitude: number;
-    phase: GamePhase;
+    altFt: number;
+    size: number;
+    driftFactor: number;
 }
 
-interface Cloud {
-    x: number;
-    y: number;
-    scale: number;
-    speed: number;
+function roundTwoDecimals(value: number): number {
+    return Math.round(value * 100) / 100;
 }
 
-interface PlayerState {
-    x: number;
-    altitude: number;
-    vx: number;
-    vy: number;
-    pitch: number;
-    flaring: boolean;
-    canopyOpen: boolean;
-    reserveOpen: boolean;
-    malfunction: MalfunctionType;
-    malfunctionStartTime: number | null;
-    epReactionTime: number | null;
-    pullAltitude: number | null;
-}
-
-interface EnvironmentState {
-    upperWindKts: number;
-    surfaceWindKts: number;
-    targetX: number;
-    targetRadius: number;
-}
-
-interface KeyMap {
-    [key: string]: boolean;
-}
-
-interface KPIScore {
-    pullScore: boolean;
-    epScore: boolean;
-    accuracyScore: boolean;
-    flareScore: boolean;
-    distanceFromTarget: number;
-    landingSpeed: number;
+function formatTwoDecimals(value: number): string {
+    const scaled = Math.round(value * 100);
+    const whole = Math.floor(scaled / 100);
+    const frac = scaled % 100;
+    return `${whole}.${frac < 10 ? '0' : ''}${frac}`;
 }
 
 // ============================================================================
-// SKYDIVING SIMULATOR CLASS
+// CORE SIMULATOR ENGINE
 // ============================================================================
 
-class SkydivingSimulator {
+class ParachuteTrainingEngine {
     private readonly canvas: HTMLCanvasElement;
     private readonly ctx: CanvasRenderingContext2D;
-    private lastTimestamp: number = 0;
+    private prevFrameMs: number = 0;
 
-    // Game State
-    private phase: GamePhase = 'START';
-    private instructorDrillMode: boolean = false;
-    private keys: KeyMap = {};
-    private trajectory: TrajectoryPoint[] = [];
-    private clouds: Cloud[] = [];
+    private readonly EXIT_ALTITUDE = 10000;
+    private readonly PULL_WINDOW_TOP = 4500;
+    private readonly PULL_WINDOW_BOTTOM = 3500;
+    private readonly DECISION_ALTITUDE = 2500;
+    private readonly AAD_FIRE_ALTITUDE = 1000;
+    private readonly FLARE_WINDOW_FEET = 70;
+    private readonly EP_TARGET_SECONDS = 3.0;
+    private readonly TARGET_ZONE_RADIUS = 15;
+    private readonly METER_SCALE = 1.45;
 
-    private player: PlayerState = this.createInitialPlayerState();
-    private env: EnvironmentState = {
-        upperWindKts: -12,
-        surfaceWindKts: 10,
-        targetX: 0,
-        targetRadius: 15,
-    };
+    private stage: JumpStage = 'BRIEFING';
+    private drillMode: boolean = false;
+    private pressedKeys: { [code: string]: boolean } = {};
+    private clouds: CloudSprite[] = [];
+    private wind: WindProfile = { upperKnots: -10, groundKnots: 8 };
+    private jumper: JumperTelemetry = this.resetTelemetry();
 
-    // Constants
-    private readonly START_ALTITUDE = 10000;
-    private readonly OPTIMAL_PULL_MIN = 3500;
-    private readonly OPTIMAL_PULL_MAX = 4500;
-    private readonly HARD_DECK = 2500;
-    private readonly FLARE_ALTITUDE = 65;
-    private readonly MAX_EP_TIME = 3.0;
-    private readonly PIXELS_PER_METER = 1.4;
-
-    constructor(canvasId: string) {
-        const el = document.getElementById(canvasId);
-        if (!(el instanceof HTMLCanvasElement)) {
-            throw new Error(`Canvas element with id "${canvasId}" not found.`);
+    constructor(canvasElementId: string) {
+        const found = document.getElementById(canvasElementId);
+        if (!(found instanceof HTMLCanvasElement)) {
+            throw new Error(`Missing <canvas id="${canvasElementId}"> element.`);
         }
-        this.canvas = el;
+        this.canvas = found;
 
-        const context = this.canvas.getContext('2d');
-        if (!context) {
-            throw new Error('Failed to initialize 2D rendering context.');
+        const context2d = this.canvas.getContext('2d');
+        if (!context2d) {
+            throw new Error('2D Canvas context is unavailable.');
         }
-        this.ctx = context;
+        this.ctx = context2d;
 
-        this.initClouds();
-        this.bindEvents();
-        this.resizeCanvas();
-        requestAnimationFrame((ts: number) => this.loop(ts));
+        this.generateClouds();
+        this.registerListeners();
+        this.syncViewport();
+
+        window.requestAnimationFrame((now: number) => this.tick(now));
     }
 
-    // --------------------------------------------------------------------------
-    // INITIALIZATION & EVENT BINDING
-    // --------------------------------------------------------------------------
-
-    private createInitialPlayerState(): PlayerState {
+    private resetTelemetry(): JumperTelemetry {
         return {
-            x: -220,
-            altitude: this.START_ALTITUDE,
-            vx: 0,
-            vy: 175,
-            pitch: 0,
-            flaring: false,
-            canopyOpen: false,
-            reserveOpen: false,
+            xMeters: -180,
+            altitudeFeet: this.EXIT_ALTITUDE,
+            vxMetersPerSec: 0,
+            vyFeetPerSec: 176,
+            bankAngleRad: 0,
+            isFlaring: false,
+            mainDeployed: false,
+            reserveDeployed: false,
             malfunction: 'NONE',
-            malfunctionStartTime: null,
-            epReactionTime: null,
-            pullAltitude: null,
+            malfunctionTimestamp: null,
+            cutawaySeconds: null,
+            deploymentAltitude: null,
         };
     }
 
-    private initClouds(): void {
+    private generateClouds(): void {
         this.clouds = [];
-        for (let i = 0; i < 14; i++) {
+        for (let i = 0; i < 12; i++) {
             this.clouds.push({
-                x: (Math.random() - 0.5) * 1600,
-                y: 1200 + Math.random() * 7500,
-                scale: 0.6 + Math.random() * 0.9,
-                speed: 4 + Math.random() * 6,
+                x: (Math.random() - 0.5) * 1500,
+                altFt: 1500 + Math.random() * 7200,
+                size: 0.65 + Math.random() * 0.85,
+                driftFactor: 0.25 + Math.random() * 0.35,
             });
         }
     }
 
-    private bindEvents(): void {
-        window.addEventListener('resize', () => this.resizeCanvas());
+    private registerListeners(): void {
+        window.addEventListener('resize', () => this.syncViewport());
 
-        window.addEventListener('keydown', (e: KeyboardEvent) => {
-            this.keys[e.code] = true;
+        window.addEventListener('keydown', (evt: KeyboardEvent) => {
+            this.pressedKeys[evt.code] = true;
 
-            if (e.code === 'Space') {
-                e.preventDefault();
-                if (this.phase === 'FREEFALL') {
-                    this.deployParachute();
+            if (evt.code === 'Space') {
+                evt.preventDefault();
+                if (this.stage === 'FREEFALL') {
+                    this.pullMainRipcord();
                 }
-            }
-
-            if (e.code === 'KeyE') {
-                if (this.phase === 'MALFUNCTION') {
-                    this.executeCutaway();
+            } else if (evt.code === 'KeyE') {
+                if (this.stage === 'EMERGENCY') {
+                    this.performCutaway();
                 }
             }
         });
 
-        window.addEventListener('keyup', (e: KeyboardEvent) => {
-            this.keys[e.code] = false;
+        window.addEventListener('keyup', (evt: KeyboardEvent) => {
+            this.pressedKeys[evt.code] = false;
         });
     }
 
-    private resizeCanvas(): void {
+    private syncViewport(): void {
         this.canvas.width = window.innerWidth;
         this.canvas.height = window.innerHeight;
     }
 
-    // --------------------------------------------------------------------------
-    // PUBLIC CONTROLS (UI HOOKS)
-    // --------------------------------------------------------------------------
+    public launchJump(enableMalfunctionDrill: boolean): void {
+        this.drillMode = enableMalfunctionDrill;
+        this.jumper = this.resetTelemetry();
 
-    public startJump(forceMalfunction: boolean = false): void {
-        this.instructorDrillMode = forceMalfunction;
-        this.player = this.createInitialPlayerState();
-        this.trajectory = [];
+        this.wind.upperKnots = Math.round(Math.random() * 24 - 12);
+        const rawGroundWind = Math.round(Math.random() * 16 - 8);
+        this.wind.groundKnots = Math.abs(rawGroundWind) < 3 ? 6 : rawGroundWind;
 
-        this.env.upperWindKts = Math.round(Math.random() * 24 - 12);
-        this.env.surfaceWindKts = Math.round(Math.random() * 16 - 8);
-        if (Math.abs(this.env.surfaceWindKts) < 3) {
-            this.env.surfaceWindKts = 6;
-        }
-
-        this.player.x = -this.env.surfaceWindKts * 22;
-        this.phase = 'FREEFALL';
-        this.updateHUDVisibility();
+        this.jumper.xMeters = -this.wind.groundKnots * 20;
+        this.stage = 'FREEFALL';
+        this.toggleModals();
     }
 
-    public toggleInstructorDrill(): void {
-        this.instructorDrillMode = !this.instructorDrillMode;
-        if (this.phase === 'CANOPY' && this.instructorDrillMode && !this.player.reserveOpen) {
-            this.triggerMalfunction();
+    public pullMainRipcord(): void {
+        if (this.stage !== 'FREEFALL' || this.jumper.mainDeployed) {
+            return;
         }
-    }
 
-    public deployParachute(): void {
-        if (this.phase !== 'FREEFALL' || this.player.canopyOpen) return;
+        this.jumper.deploymentAltitude = Math.round(this.jumper.altitudeFeet);
 
-        this.player.pullAltitude = Math.round(this.player.altitude);
-
-        if (this.instructorDrillMode) {
-            this.triggerMalfunction();
+        if (this.drillMode) {
+            this.jumper.malfunction = Math.random() > 0.5 ? 'LINE_TWISTS' : 'HORSESHOE';
+            this.jumper.malfunctionTimestamp = this.prevFrameMs;
+            this.stage = 'EMERGENCY';
         } else {
-            this.player.canopyOpen = true;
-            this.phase = 'CANOPY';
+            this.jumper.mainDeployed = true;
+            this.stage = 'CANOPY_FLIGHT';
         }
     }
 
-    public executeCutaway(): void {
-        if (this.phase !== 'MALFUNCTION' || this.player.malfunctionStartTime === null) return;
+    public performCutaway(): void {
+        if (this.stage !== 'EMERGENCY' || this.jumper.malfunctionTimestamp === null) {
+            return;
+        }
 
-        const elapsed = (performance.now() - this.player.malfunctionStartTime) / 1000;
-        this.player.epReactionTime = Number(elapsed.toFixed(2));
-        this.player.malfunction = 'NONE';
-        this.player.canopyOpen = true;
-        this.player.reserveOpen = true;
-        this.phase = 'CANOPY';
+        const reactionSec = (this.prevFrameMs - this.jumper.malfunctionTimestamp) / 1000;
+        this.jumper.cutawaySeconds = roundTwoDecimals(reactionSec);
+        this.jumper.malfunction = 'NONE';
+        this.jumper.mainDeployed = true;
+        this.jumper.reserveDeployed = true;
+        this.stage = 'CANOPY_FLIGHT';
     }
 
-    // --------------------------------------------------------------------------
-    // SIMULATION PHYSICS & GAME LOOP
-    // --------------------------------------------------------------------------
+    private tick(nowMs: number): void {
+        const dt = this.prevFrameMs === 0 ? 0.016 : Math.min((nowMs - this.prevFrameMs) / 1000, 0.05);
+        this.prevFrameMs = nowMs;
 
-    private triggerMalfunction(): void {
-        this.player.malfunction = Math.random() > 0.5 ? 'LINE_TWISTS' : 'BAG_LOCK';
-        this.player.malfunctionStartTime = performance.now();
-        this.phase = 'MALFUNCTION';
+        this.stepPhysics(dt);
+        this.drawScene();
+
+        window.requestAnimationFrame((nextMs: number) => this.tick(nextMs));
     }
 
-    private loop(timestamp: number): void {
-        const dt = Math.min((timestamp - this.lastTimestamp) / 1000, 0.05);
-        this.lastTimestamp = timestamp;
+    private stepPhysics(dt: number): void {
+        if (this.stage === 'BRIEFING' || this.stage === 'DEBRIEF') {
+            return;
+        }
 
-        this.update(dt);
-        this.render();
+        const steerLeft = !!(this.pressedKeys['KeyA'] || this.pressedKeys['ArrowLeft']);
+        const steerRight = !!(this.pressedKeys['KeyD'] || this.pressedKeys['ArrowRight']);
+        const flareHeld = !!(this.pressedKeys['KeyF'] || this.pressedKeys['ArrowUp']);
 
-        requestAnimationFrame((ts: number) => this.loop(ts));
-    }
+        const currentWindKts =
+            this.jumper.altitudeFeet > 4000 ? this.wind.upperKnots : this.wind.groundKnots;
+        const windSpeedMs = currentWindKts * 0.514;
 
-    private update(dt: number): void {
-        if (this.phase === 'START' || this.phase === 'DEBRIEF') return;
+        if (this.stage === 'FREEFALL') {
+            this.jumper.vyFeetPerSec = 176;
+            const trackInput = (steerRight ? 1 : 0) - (steerLeft ? 1 : 0);
+            this.jumper.vxMetersPerSec = trackInput * 26 + windSpeedMs;
+            this.jumper.bankAngleRad = trackInput * 0.32;
 
-        const moveLeft = Boolean(this.keys['KeyA'] || this.keys['ArrowLeft']);
-        const moveRight = Boolean(this.keys['KeyD'] || this.keys['ArrowRight']);
-        const flareInput = Boolean(this.keys['KeyF'] || this.keys['ArrowUp']);
-
-        const activeWindKts =
-            this.player.altitude > 4000 ? this.env.upperWindKts : this.env.surfaceWindKts;
-        const windDriftMs = activeWindKts * 0.514;
-
-        if (this.phase === 'FREEFALL') {
-            this.player.vy = 175;
-            let controlVx = 0;
-            if (moveLeft) controlVx -= 28;
-            if (moveRight) controlVx += 28;
-
-            this.player.vx = controlVx + windDriftMs;
-            this.player.pitch = (controlVx / 28) * 0.35;
-
-            if (this.player.altitude <= 1000) {
-                this.player.pullAltitude = 1000;
-                this.player.canopyOpen = true;
-                this.player.reserveOpen = true;
-                this.phase = 'CANOPY';
+            if (this.jumper.altitudeFeet <= this.AAD_FIRE_ALTITUDE) {
+                this.jumper.deploymentAltitude = this.AAD_FIRE_ALTITUDE;
+                this.jumper.mainDeployed = true;
+                this.jumper.reserveDeployed = true;
+                this.stage = 'CANOPY_FLIGHT';
             }
-        } else if (this.phase === 'MALFUNCTION') {
-            this.player.vy = this.player.malfunction === 'BAG_LOCK' ? 110 : 65;
-            this.player.vx = windDriftMs * 1.2;
-            this.player.pitch = Math.sin(performance.now() / 80) * 0.4;
+        } else if (this.stage === 'EMERGENCY') {
+            this.jumper.vyFeetPerSec = this.jumper.malfunction === 'HORSESHOE' ? 115 : 68;
+            this.jumper.vxMetersPerSec = windSpeedMs * 1.15;
+            this.jumper.bankAngleRad = Math.sin(this.prevFrameMs / 75) * 0.45;
+        } else if (this.stage === 'CANOPY_FLIGHT') {
+            this.jumper.isFlaring = flareHeld && this.jumper.altitudeFeet <= 130;
+            const toggleInput = (steerRight ? 1 : 0) - (steerLeft ? 1 : 0);
 
-            if (this.player.altitude <= 0) {
-                this.player.altitude = 0;
-                this.finishJump();
-                return;
-            }
-        } else if (this.phase === 'CANOPY') {
-            this.player.flaring = flareInput && this.player.altitude <= 120;
-
-            let steerVx = 0;
-            if (moveLeft) steerVx -= 16;
-            if (moveRight) steerVx += 16;
-
-            if (this.player.flaring) {
-                this.player.vy = Math.max(4, this.player.vy - 38 * dt);
-                this.player.vx = steerVx * 0.4 + windDriftMs * 0.5;
-                this.player.pitch = -0.22;
+            if (this.jumper.isFlaring) {
+                this.jumper.vyFeetPerSec = Math.max(4, this.jumper.vyFeetPerSec - 40 * dt);
+                this.jumper.vxMetersPerSec = toggleInput * 6 + windSpeedMs * 0.45;
+                this.jumper.bankAngleRad = -0.2;
             } else {
-                this.player.vy = 18;
-                this.player.vx = steerVx + windDriftMs;
-                this.player.pitch = (steerVx / 16) * 0.25;
+                this.jumper.vyFeetPerSec = 18;
+                this.jumper.vxMetersPerSec = toggleInput * 16 + windSpeedMs;
+                this.jumper.bankAngleRad = toggleInput * 0.24;
             }
         }
 
-        this.player.x += this.player.vx * dt;
-        this.player.altitude -= this.player.vy * dt;
+        this.jumper.xMeters += this.jumper.vxMetersPerSec * dt;
+        this.jumper.altitudeFeet -= this.jumper.vyFeetPerSec * dt;
 
-        const lastPoint = this.trajectory[this.trajectory.length - 1];
-        if (!lastPoint || Math.abs(lastPoint.altitude - this.player.altitude) > 120) {
-            this.trajectory.push({
-                x: this.player.x,
-                y: 0,
-                altitude: Math.max(0, this.player.altitude),
-                phase: this.phase,
-            });
+        for (let i = 0; i < this.clouds.length; i++) {
+            const c = this.clouds[i];
+            c.x += (4 + windSpeedMs * c.driftFactor) * dt;
+            if (c.x > 850) c.x = -850;
+            if (c.x < -850) c.x = 850;
         }
 
-        for (const cloud of this.clouds) {
-            cloud.x += (cloud.speed + windDriftMs * 0.3) * dt;
-            if (cloud.x > 900) cloud.x = -900;
-            if (cloud.x < -900) cloud.x = 900;
-        }
-
-        if (this.player.altitude <= 0) {
-            this.player.altitude = 0;
-            this.finishJump();
+        if (this.jumper.altitudeFeet <= 0) {
+            this.jumper.altitudeFeet = 0;
+            this.completeJump();
         }
     }
 
-    private finishJump(): void {
-        this.phase = 'DEBRIEF';
-        this.updateHUDVisibility();
-        this.renderDebriefCard();
+    private completeJump(): void {
+        this.stage = 'DEBRIEF';
+        this.toggleModals();
+        this.populateDebrief();
     }
 
-    // --------------------------------------------------------------------------
-    // KPI EVALUATION (SUCCESS CRITERIA)
-    // --------------------------------------------------------------------------
+    private gradePerformance(): JumpEvaluation {
+        const pullAlt =
+            this.jumper.deploymentAltitude !== null ? this.jumper.deploymentAltitude : 0;
+        const errorMeters = Math.abs(this.jumper.xMeters);
 
-    private evaluateKPIs(): KPIScore {
-        const distanceFromTarget = Math.abs(this.player.x - this.env.targetX);
-        const pullAlt = this.player.pullAltitude !== null ? this.player.pullAltitude : 0;
+        const deploymentPassed =
+            pullAlt >= this.PULL_WINDOW_BOTTOM && pullAlt <= this.PULL_WINDOW_TOP;
 
-        const pullScore =
-            pullAlt >= this.OPTIMAL_PULL_MIN && pullAlt <= this.OPTIMAL_PULL_MAX;
-
-        const epScore =
-            this.player.epReactionTime === null
+        const emergencyPassed =
+            this.jumper.cutawaySeconds === null
                 ? true
-                : this.player.epReactionTime <= this.MAX_EP_TIME;
+                : this.jumper.cutawaySeconds <= this.EP_TARGET_SECONDS;
 
-        const accuracyScore = distanceFromTarget <= this.env.targetRadius;
-        const flareScore = this.player.vy <= 10;
+        const landingPassed = errorMeters <= this.TARGET_ZONE_RADIUS;
+        const flarePassed = this.jumper.vyFeetPerSec <= 10;
 
         return {
-            pullScore,
-            epScore,
-            accuracyScore,
-            flareScore,
-            distanceFromTarget: Math.round(distanceFromTarget),
-            landingSpeed: Math.round(this.player.vy),
+            deploymentPassed,
+            emergencyPassed,
+            landingPassed,
+            flarePassed,
+            targetErrorMeters: Math.round(errorMeters),
+            touchdownRateFps: Math.round(this.jumper.vyFeetPerSec),
         };
     }
 
-    // --------------------------------------------------------------------------
-    // RENDERING PIPELINE
-    // --------------------------------------------------------------------------
-
-    private render(): void {
+    private drawScene(): void {
         const { width, height } = this.canvas;
         const ctx = this.ctx;
 
         ctx.clearRect(0, 0, width, height);
 
-        const groundScreenY = height - 95;
-        const cameraAltitude = Math.max(450, this.player.altitude);
-        const pixelsPerFoot = (height * 0.62) / 900;
+        const groundBaselineY = height - 90;
+        const focusAlt = Math.max(450, this.jumper.altitudeFeet);
+        const pxPerFoot = (height * 0.62) / 900;
 
-        const worldToScreenX = (worldX: number): number =>
-            width / 2 + worldX * this.PIXELS_PER_METER;
+        const toScreenX = (meters: number): number => width / 2 + meters * this.METER_SCALE;
+        const toScreenY = (altFt: number): number =>
+            groundBaselineY - (altFt - (focusAlt - 450)) * pxPerFoot;
 
-        const worldToScreenY = (altFt: number): number =>
-            groundScreenY - (altFt - (cameraAltitude - 450)) * pixelsPerFoot;
-
-        // 1. Sky Gradient
-        const altRatio = Math.min(1, this.player.altitude / this.START_ALTITUDE);
-        const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
-        skyGrad.addColorStop(0, altRatio > 0.5 ? '#0f294a' : '#2563eb');
-        skyGrad.addColorStop(1, '#93c5fd');
-        ctx.fillStyle = skyGrad;
+        const highAltFactor = Math.min(1, this.jumper.altitudeFeet / this.EXIT_ALTITUDE);
+        const sky = ctx.createLinearGradient(0, 0, 0, height);
+        sky.addColorStop(0, highAltFactor > 0.5 ? '#0b1f3a' : '#1d4ed8');
+        sky.addColorStop(1, '#bae6fd');
+        ctx.fillStyle = sky;
         ctx.fillRect(0, 0, width, height);
 
-        // 2. Render Clouds
-        for (const c of this.clouds) {
-            const cx = worldToScreenX(c.x);
-            const cy = worldToScreenY(c.y);
-            if (cy > -100 && cy < height + 100) {
-                this.drawCloud(cx, cy, c.scale);
+        for (let i = 0; i < this.clouds.length; i++) {
+            const c = this.clouds[i];
+            const sx = toScreenX(c.x);
+            const sy = toScreenY(c.altFt);
+            if (sy > -80 && sy < height + 80) {
+                this.drawCloud(sx, sy, c.size);
             }
         }
 
-        // 3. Render Ground & Dropzone Target (Red X)
-        const actualGroundY = worldToScreenY(0);
-        if (actualGroundY < height + 50) {
+        const groundY = toScreenY(0);
+        if (groundY < height + 40) {
             ctx.fillStyle = '#15803d';
-            ctx.fillRect(0, actualGroundY, width, height - actualGroundY + 100);
+            ctx.fillRect(0, groundY, width, height - groundY + 80);
 
-            const targetScreenX = worldToScreenX(this.env.targetX);
+            const targetX = toScreenX(0);
             ctx.fillStyle = '#166534';
-            ctx.fillRect(targetScreenX - 180, actualGroundY, 360, 22);
+            ctx.fillRect(targetX - 160, groundY, 320, 20);
 
             ctx.beginPath();
-            ctx.ellipse(targetScreenX, actualGroundY + 10, 34, 9, 0, 0, Math.PI * 2);
+            ctx.ellipse(targetX, groundY + 10, 32, 8, 0, 0, Math.PI * 2);
             ctx.fillStyle = '#ffffff';
             ctx.fill();
             ctx.lineWidth = 3;
@@ -410,41 +426,37 @@ class SkydivingSimulator {
             ctx.stroke();
 
             ctx.beginPath();
-            ctx.moveTo(targetScreenX - 16, actualGroundY + 5);
-            ctx.lineTo(targetScreenX + 16, actualGroundY + 15);
-            ctx.moveTo(targetScreenX + 16, actualGroundY + 5);
-            ctx.lineTo(targetScreenX - 16, actualGroundY + 15);
-            ctx.strokeStyle = '#dc2626';
-            ctx.lineWidth = 4;
+            ctx.moveTo(targetX - 14, groundY + 5);
+            ctx.lineTo(targetX + 14, groundY + 15);
+            ctx.moveTo(targetX + 14, groundY + 5);
+            ctx.lineTo(targetX - 14, groundY + 15);
             ctx.stroke();
 
-            this.drawWindsock(targetScreenX + 85, actualGroundY);
+            this.drawWindsock(targetX + 80, groundY);
         }
 
-        // 4. Predictive Glide Path Trajectory Line
-        const diverX = worldToScreenX(this.player.x);
-        const diverY = Math.min(actualGroundY - 18, worldToScreenY(this.player.altitude));
+        const jumperX = toScreenX(this.jumper.xMeters);
+        const jumperY = Math.min(groundY - 16, toScreenY(this.jumper.altitudeFeet));
 
-        if (this.phase === 'CANOPY' && this.player.altitude > 20) {
-            const timeToGround = this.player.altitude / Math.max(1, this.player.vy);
-            const predictedLandingX = worldToScreenX(this.player.x + this.player.vx * timeToGround);
+        if (this.stage === 'CANOPY_FLIGHT' && this.jumper.altitudeFeet > 25) {
+            const secondsLeft = this.jumper.altitudeFeet / Math.max(1, this.jumper.vyFeetPerSec);
+            const projectedX = toScreenX(
+                this.jumper.xMeters + this.jumper.vxMetersPerSec * secondsLeft
+            );
 
             ctx.save();
-            ctx.setLineDash([6, 6]);
+            ctx.setLineDash([5, 5]);
             ctx.beginPath();
-            ctx.moveTo(diverX, diverY);
-            ctx.lineTo(predictedLandingX, actualGroundY + 8);
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+            ctx.moveTo(jumperX, jumperY);
+            ctx.lineTo(projectedX, groundY + 8);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
             ctx.lineWidth = 2;
             ctx.stroke();
             ctx.restore();
         }
 
-        // 5. Render Skydiver & Parachute Canopy
-        this.drawSkydiver(diverX, diverY);
-
-        // 6. Render Telemetry HUD Overlay
-        this.drawHUD();
+        this.drawJumper(jumperX, jumperY);
+        this.drawInstruments();
     }
 
     private drawCloud(x: number, y: number, scale: number): void {
@@ -452,77 +464,77 @@ class SkydivingSimulator {
         ctx.save();
         ctx.translate(x, y);
         ctx.scale(scale, scale);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
         ctx.beginPath();
-        ctx.arc(0, 0, 28, 0, Math.PI * 2);
-        ctx.arc(26, -6, 34, 0, Math.PI * 2);
-        ctx.arc(58, 0, 26, 0, Math.PI * 2);
+        ctx.arc(0, 0, 26, 0, Math.PI * 2);
+        ctx.arc(24, -6, 32, 0, Math.PI * 2);
+        ctx.arc(54, 0, 24, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
     }
 
     private drawWindsock(x: number, groundY: number): void {
         const ctx = this.ctx;
-        const dir = this.env.surfaceWindKts >= 0 ? 1 : -1;
-        const flutter = Math.sin(performance.now() / 140) * 3;
+        const direction = this.wind.groundKnots >= 0 ? 1 : -1;
+        const wave = Math.sin(this.prevFrameMs / 130) * 3;
 
-        ctx.strokeStyle = '#e2e8f0';
+        ctx.strokeStyle = '#f1f5f9';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(x, groundY);
-        ctx.lineTo(x, groundY - 38);
+        ctx.lineTo(x, groundY - 36);
         ctx.stroke();
 
-        ctx.fillStyle = '#f97316';
+        ctx.fillStyle = '#ea580c';
         ctx.beginPath();
-        ctx.moveTo(x, groundY - 38);
-        ctx.lineTo(x + dir * 28, groundY - 33 + flutter);
-        ctx.lineTo(x + dir * 28, groundY - 26 + flutter);
-        ctx.lineTo(x, groundY - 28);
+        ctx.moveTo(x, groundY - 36);
+        ctx.lineTo(x + direction * 26, groundY - 31 + wave);
+        ctx.lineTo(x + direction * 26, groundY - 24 + wave);
+        ctx.lineTo(x, groundY - 26);
         ctx.closePath();
         ctx.fill();
     }
 
-    private drawSkydiver(x: number, y: number): void {
+    private drawJumper(x: number, y: number): void {
         const ctx = this.ctx;
         ctx.save();
         ctx.translate(x, y);
-        ctx.rotate(this.player.pitch);
+        ctx.rotate(this.jumper.bankAngleRad);
 
-        if (this.player.canopyOpen) {
-            ctx.strokeStyle = '#cbd5e1';
+        if (this.jumper.mainDeployed) {
+            ctx.strokeStyle = '#e2e8f0';
             ctx.lineWidth = 1.5;
             ctx.beginPath();
-            ctx.moveTo(-36, -68);
+            ctx.moveTo(-34, -66);
             ctx.lineTo(0, -6);
-            ctx.moveTo(36, -68);
+            ctx.moveTo(34, -66);
             ctx.lineTo(0, -6);
             ctx.stroke();
 
-            ctx.fillStyle = this.player.reserveOpen ? '#f97316' : '#0284c7';
+            ctx.fillStyle = this.jumper.reserveDeployed ? '#f97316' : '#0284c7';
             ctx.beginPath();
-            ctx.ellipse(0, -72, 44, 14, 0, Math.PI, 0);
+            ctx.ellipse(0, -70, 42, 13, 0, Math.PI, 0);
             ctx.fill();
             ctx.strokeStyle = '#ffffff';
             ctx.lineWidth = 2;
             ctx.stroke();
-        } else if (this.phase === 'MALFUNCTION') {
+        } else if (this.stage === 'EMERGENCY') {
             ctx.strokeStyle = '#ef4444';
             ctx.lineWidth = 2;
             ctx.beginPath();
             ctx.moveTo(0, -6);
-            ctx.lineTo(-12, -48);
-            ctx.lineTo(12, -55);
+            ctx.lineTo(-10, -46);
+            ctx.lineTo(10, -54);
             ctx.stroke();
 
             ctx.fillStyle = '#dc2626';
             ctx.beginPath();
-            ctx.arc(0, -58, 14, 0, Math.PI * 2);
+            ctx.arc(0, -56, 13, 0, Math.PI * 2);
             ctx.fill();
         }
 
-        ctx.fillStyle = '#1e293b';
-        if (this.player.canopyOpen) {
+        ctx.fillStyle = '#0f172a';
+        if (this.jumper.mainDeployed) {
             ctx.fillRect(-5, -10, 10, 20);
             ctx.beginPath();
             ctx.arc(0, -15, 5, 0, Math.PI * 2);
@@ -539,122 +551,121 @@ class SkydivingSimulator {
         ctx.restore();
     }
 
-    private drawHUD(): void {
+    private drawInstruments(): void {
         const ctx = this.ctx;
         const { width } = this.canvas;
 
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-        ctx.fillRect(16, 16, width - 32, 54);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(16, 16, width - 32, 52);
+
+        const activeWind =
+            this.jumper.altitudeFeet > 4000 ? this.wind.upperKnots : this.wind.groundKnots;
+        const arrow = activeWind >= 0 ? '→' : '←';
 
         ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 16px monospace';
-        const altText = `ALTITUDE: ${Math.round(this.player.altitude).toLocaleString()} ft`;
-        const activeWind =
-            this.player.altitude > 4000 ? this.env.upperWindKts : this.env.surfaceWindKts;
-        const windDir = activeWind >= 0 ? '→' : '←';
-        const windText = `WIND: ${Math.abs(activeWind)} kts ${windDir}`;
-        const descentText = `DESCENT: -${Math.round(this.player.vy)} ft/s`;
-        const distText = `TARGET OFFSET: ${Math.round(this.player.x)} m`;
-
-        ctx.fillText(altText, 32, 48);
-        ctx.fillText(windText, 260, 48);
-        ctx.fillText(descentText, 460, 48);
-        ctx.fillText(distText, 680, 48);
+        ctx.font = 'bold 15px monospace';
+        ctx.fillText(`ALT: ${Math.round(this.jumper.altitudeFeet)} ft`, 32, 47);
+        ctx.fillText(`WIND: ${Math.abs(activeWind)} kts ${arrow}`, 240, 47);
+        ctx.fillText(`V/S: -${Math.round(this.jumper.vyFeetPerSec)} ft/s`, 430, 47);
+        ctx.fillText(`OFFSET: ${Math.round(this.jumper.xMeters)} m`, 620, 47);
 
         if (
-            this.phase === 'FREEFALL' &&
-            this.player.altitude <= this.OPTIMAL_PULL_MAX &&
-            this.player.altitude >= this.HARD_DECK
+            this.stage === 'FREEFALL' &&
+            this.jumper.altitudeFeet <= this.PULL_WINDOW_TOP &&
+            this.jumper.altitudeFeet >= this.DECISION_ALTITUDE
         ) {
-            this.drawAlertBanner('PULL ALTITUDE REACHED — PRESS [SPACE] TO DEPLOY', '#eab308');
-        } else if (this.phase === 'MALFUNCTION' && this.player.malfunctionStartTime !== null) {
-            const timer = ((performance.now() - this.player.malfunctionStartTime) / 1000).toFixed(2);
-            this.drawAlertBanner(
-                `MALFUNCTION (${this.player.malfunction})! PRESS [E] TO CUTAWAY — ${timer}s`,
+            this.drawBanner('PULL WINDOW — PRESS [SPACE] TO DEPLOY', '#eab308');
+        } else if (this.stage === 'EMERGENCY' && this.jumper.malfunctionTimestamp !== null) {
+            const elapsed = formatTwoDecimals((this.prevFrameMs - this.jumper.malfunctionTimestamp) / 1000);
+            this.drawBanner(
+                `MALFUNCTION (${this.jumper.malfunction}) — PRESS [E] TO CUTAWAY (${elapsed}s)`,
                 '#dc2626'
             );
-        } else if (this.phase === 'CANOPY' && this.player.altitude <= this.FLARE_ALTITUDE) {
-            this.drawAlertBanner('FLARE NOW! HOLD [F] OR [UP ARROW] FOR SOFT LANDING', '#16a34a');
+        } else if (
+            this.stage === 'CANOPY_FLIGHT' &&
+            this.jumper.altitudeFeet <= this.FLARE_WINDOW_FEET
+        ) {
+            this.drawBanner('FLARE NOW — HOLD [F] OR [UP ARROW]', '#16a34a');
         }
     }
 
-    private drawAlertBanner(message: string, bgColor: string): void {
+    private drawBanner(text: string, fillHex: string): void {
         const ctx = this.ctx;
         const { width } = this.canvas;
-        ctx.fillStyle = bgColor;
-        ctx.fillRect(width / 2 - 290, 86, 580, 42);
+        ctx.fillStyle = fillHex;
+        ctx.fillRect(width / 2 - 280, 82, 560, 40);
         ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 16px sans-serif';
+        ctx.font = 'bold 15px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(message, width / 2, 112);
+        ctx.fillText(text, width / 2, 107);
         ctx.textAlign = 'left';
     }
 
-    // --------------------------------------------------------------------------
-    // DOM OVERLAY MANAGEMENT
-    // --------------------------------------------------------------------------
+    private toggleModals(): void {
+        const briefing = document.getElementById('briefing-overlay');
+        const debrief = document.getElementById('debrief-overlay');
 
-    private updateHUDVisibility(): void {
-        const startModal = document.getElementById('start-modal');
-        const debriefModal = document.getElementById('debrief-modal');
-
-        if (startModal instanceof HTMLElement) {
-            startModal.style.display = this.phase === 'START' ? 'flex' : 'none';
+        if (briefing) {
+            briefing.style.display = this.stage === 'BRIEFING' ? 'flex' : 'none';
         }
-        if (debriefModal instanceof HTMLElement) {
-            debriefModal.style.display = this.phase === 'DEBRIEF' ? 'flex' : 'none';
+        if (debrief) {
+            debrief.style.display = this.stage === 'DEBRIEF' ? 'flex' : 'none';
         }
     }
 
-    private renderDebriefCard(): void {
-        const kpis = this.evaluateKPIs();
-        const resultsEl = document.getElementById('debrief-results');
-        if (!(resultsEl instanceof HTMLElement)) return;
+    private populateDebrief(): void {
+        const score = this.gradePerformance();
+        const container = document.getElementById('debrief-summary');
+        if (!container) {
+            return;
+        }
 
-        const badge = (pass: boolean): string =>
-            pass
+        const statusTag = (ok: boolean): string =>
+            ok
                 ? '<span style="color:#16a34a;font-weight:bold;">PASS</span>'
-                : '<span style="color:#dc2626;font-weight:bold;">NEEDS WORK</span>';
+                : '<span style="color:#dc2626;font-weight:bold;">FAIL</span>';
 
-        const pullDisplay =
-            this.player.pullAltitude !== null ? `${this.player.pullAltitude} ft` : 'AAD Auto';
+        const pullLabel =
+            this.jumper.deploymentAltitude !== null
+                ? `${this.jumper.deploymentAltitude} ft`
+                : 'AAD Backup (1,000 ft)';
 
-        const epDisplay =
-            this.player.epReactionTime !== null
-                ? `${this.player.epReactionTime}s (Target ≤ 3.0s)`
-                : 'N/A (Clean Open)';
+        const epLabel =
+            this.jumper.cutawaySeconds !== null
+                ? `${this.jumper.cutawaySeconds}s (Limit ≤ 3.0s)`
+                : 'N/A (Normal Deployment)';
 
-        resultsEl.innerHTML = `
-      <p><strong>Deployment Altitude:</strong> ${pullDisplay} — ${badge(kpis.pullScore)}</p>
-      <p><strong>EP Cutaway Reaction:</strong> ${epDisplay} — ${badge(kpis.epScore)}</p>
-      <p><strong>Landing Accuracy:</strong> ${kpis.distanceFromTarget}m from Red X (Target ≤ 15m) — ${badge(kpis.accuracyScore)}</p>
-      <p><strong>Touchdown Flare Speed:</strong> ${kpis.landingSpeed} ft/s (Target ≤ 10 ft/s) — ${badge(kpis.flareScore)}</p>
+        container.innerHTML = `
+      <p><strong>Deployment Altitude:</strong> ${pullLabel} — ${statusTag(score.deploymentPassed)}</p>
+      <p><strong>Cutaway Reaction:</strong> ${epLabel} — ${statusTag(score.emergencyPassed)}</p>
+      <p><strong>Landing Accuracy:</strong> ${score.targetErrorMeters}m from Target (Limit ≤ 15m) — ${statusTag(score.landingPassed)}</p>
+      <p><strong>Touchdown Rate:</strong> ${score.touchdownRateFps} ft/s (Limit ≤ 10 ft/s) — ${statusTag(score.flarePassed)}</p>
     `;
     }
 }
 
 // ============================================================================
-// SAFE DOM BOOTSTRAP
+// BOOTSTRAP
 // ============================================================================
 
-function bindButtonClick(id: string, handler: () => void): void {
-    const btn = document.getElementById(id);
-    if (btn) {
-        btn.addEventListener('click', handler);
+function attachClick(elementId: string, action: () => void): void {
+    const element = document.getElementById(elementId);
+    if (element) {
+        element.addEventListener('click', action);
     }
 }
 
-function initSimulator(): void {
-    const sim = new SkydivingSimulator('simCanvas');
+function startApp(): void {
+    const engine = new ParachuteTrainingEngine('sim-viewport');
 
-    bindButtonClick('btn-start-normal', () => sim.startJump(false));
-    bindButtonClick('btn-start-drill', () => sim.startJump(true));
-    bindButtonClick('btn-replay', () => sim.startJump(false));
-    bindButtonClick('btn-replay-drill', () => sim.startJump(true));
+    attachClick('btn-jump-standard', () => engine.launchJump(false));
+    attachClick('btn-jump-malfunction', () => engine.launchJump(true));
+    attachClick('btn-retry-standard', () => engine.launchJump(false));
+    attachClick('btn-retry-malfunction', () => engine.launchJump(true));
 }
 
 if (document.readyState === 'loading') {
-    window.addEventListener('DOMContentLoaded', initSimulator);
+    window.addEventListener('DOMContentLoaded', startApp);
 } else {
-    initSimulator();
+    startApp();
 }

@@ -1,5 +1,5 @@
 {
-    "name": "skydiving simulator #2",
+    "name": "skydiving simulator #2 (success)",
     "description": "",
     "dependencies": {
         "device": "*"

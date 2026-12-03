@@ -1,5 +1,5 @@
 // ============================================================================
-// SKYDIVING TRAINING SIMULATOR — MAKECODE ARCADE (CAMERA-FOLLOW WORLD)
+// SKYDIVING TRAINING SIMULATOR — MAKECODE ARCADE (COMPLETE WITH MUSIC)
 // ============================================================================
 
 // 1. Freefall Skydiver (Belly-to-Earth Arch, Visor Helmet, Rig & Alt-Meter)
@@ -157,7 +157,7 @@ const IMG_CIRRUS = img`
     1 9 9 . . . . . . . . . 9 9 1 .
 `;
 
-// 10. Off-Screen Target Pointer Arrow
+// 10. Direction Compass Arrows (Placed Directly Under the Character)
 const IMG_POINTER_LEFT = img`
     . . . 2 2 .
     . . 2 5 2 .
@@ -176,6 +176,14 @@ const IMG_POINTER_RIGHT = img`
     . 2 5 5 2 .
     . 2 5 2 . .
     . 2 2 . . .
+`;
+
+const IMG_POINTER_DOWN = img`
+    7 7 7 7 7 7 7
+    7 5 5 5 5 5 7
+    . 7 5 5 5 7 .
+    . . 7 5 7 . .
+    . . . 7 . . .
 `;
 
 // ============================================================================
@@ -252,6 +260,34 @@ function recordEvent(entry: string): void {
 }
 
 // ============================================================================
+// PHASE-ADAPTIVE SYNTHWAVE SOUNDTRACK
+// ============================================================================
+
+music.setVolume(100);
+
+forever(function () {
+    if (phase === "BRIEFING") {
+        // Spacious synthwave intro arpeggio
+        music.setTempo(105);
+        music.playMelody("A3 C4 E4 G4 A4 G4 E4 C4", 105);
+    } else if (phase === "FREEFALL") {
+        // Driving, high-altitude synthwave lead
+        music.setTempo(160);
+        music.playMelody("A4 C5 E5 A5 G5 E5 D5 E5", 160);
+    } else if (phase === "MALFUNCTION") {
+        // High-tension emergency pulse
+        music.setTempo(185);
+        music.playMelody("F5 B4 F5 B4 G5 C#5 G5 C#5", 185);
+    } else if (phase === "CANOPY") {
+        // Soaring, triumphant synthwave glide
+        music.setTempo(115);
+        music.playMelody("C5 E5 G5 B5 A5 G5 E5 G5", 115);
+    } else {
+        pause(200);
+    }
+});
+
+// ============================================================================
 // SCENE, SCENERY & SPRITES SETUP
 // ============================================================================
 
@@ -295,10 +331,9 @@ const diver = sprites.create(IMG_DIVER_ARCH, SpriteKind.Player);
 diver.setPosition(TARGET_X, EXIT_Y);
 scene.cameraFollowSprite(diver);
 
-// HUD Target Direction Indicator
+// Direction Compass Arrow (Positioned Directly Under the Character)
 const targetIndicator = sprites.create(IMG_POINTER_RIGHT, SpriteKind.Food);
-targetIndicator.setFlag(SpriteFlag.RelativeToCamera, true);
-targetIndicator.setPosition(80, 112);
+targetIndicator.setPosition(TARGET_X, EXIT_Y + 14);
 
 // Multi-Altitude Clouds Scattered Vertically Through the 10,000 ft Descent
 const clouds: Sprite[] = [];
@@ -437,12 +472,17 @@ game.onUpdate(function () {
     altitudeFt = Math.max(0, altitudeFt - descentFps * dt);
     diver.y = GROUND_Y - (altitudeFt / 1000) * PX_PER_1000FT;
 
-    // Update HUD Target Compass Pointer
+    // Position direction arrow directly under the character
     const dxToTarget = TARGET_X - diver.x;
-    if (Math.abs(dxToTarget) > 16 && altitudeFt > 250) {
+    if (altitudeFt > 120) {
         targetIndicator.setFlag(SpriteFlag.Invisible, false);
-        targetIndicator.setImage(dxToTarget < 0 ? IMG_POINTER_LEFT : IMG_POINTER_RIGHT);
-        targetIndicator.x = dxToTarget < 0 ? 12 : 148;
+        targetIndicator.x = diver.x;
+        targetIndicator.y = diver.y + (phase === "FREEFALL" ? 12 : 15);
+        if (Math.abs(dxToTarget) <= 14) {
+            targetIndicator.setImage(IMG_POINTER_DOWN);
+        } else {
+            targetIndicator.setImage(dxToTarget < 0 ? IMG_POINTER_LEFT : IMG_POINTER_RIGHT);
+        }
     } else {
         targetIndicator.setFlag(SpriteFlag.Invisible, true);
     }
@@ -486,20 +526,20 @@ function evaluateJump(): void {
     }
 
     let report =
-        "Pull: " + pullAltitude + "ft (" + (pullOk ? "OK" : "LATE/EARLY") + ")\n" +
+        "Pull: " + pullAltitude + "ft (" + (pullOk ? "OK" : "FAIL") + ")\n" +
         "Target Err: " + distFromTarget + "px (" + (accuracyOk ? "OK" : "MISS") + ")\n" +
-        "Touchdown: " + Math.round(descentFps) + "fps (" + (flareOk ? "SOFT" : "HARD") + ")";
+        "Landing: " + Math.round(descentFps) + "fps (" + (flareOk ? "SOFT" : "HARD") + ")";
 
     if (cutawaySec >= 0) {
-        report += "\nEP Cutaway: " + cutawaySec + "s (" + (epOk ? "OK" : "SLOW") + ")";
+        report += "\nCutaway: " + cutawaySec + "s (" + (epOk ? "OK" : "SLOW") + ")";
     }
 
     if (dataConsentGranted) {
-        recordEvent("Touchdown error: " + distFromTarget + "px | Rate: " + Math.round(descentFps) + "fps");
-        report += "\n\n[Data Saved: " + flightLog.length + " telemetry events logged]";
+        recordEvent("Err:" + distFromTarget + "px Rate:" + Math.round(descentFps) + "fps");
+        report += "\nData Saved (" + flightLog.length + " logs)";
     } else {
         flightLog = [];
-        report += "\n\n[Privacy Mode: No data collected or saved]";
+        report += "\nPrivacy Mode (No data)";
     }
 
     game.showLongText(report, DialogLayout.Center);

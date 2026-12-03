@@ -1,8 +1,8 @@
 // ============================================================================
-// SKYDIVING TRAINING SIMULATOR — MAKECODE ARCADE (COMPLETE WITH MUSIC)
+// SKYDIVING TRAINING SIMULATOR — MAKECODE ARCADE (HARDWARE-OPTIMIZED)
 // ============================================================================
 
-// 1. Freefall Skydiver (Belly-to-Earth Arch, Visor Helmet, Rig & Alt-Meter)
+// 1. Freefall Skydiver
 const IMG_DIVER_ARCH = img`
     . . . . . . . . . . . . . . . . . . . .
     . . 2 2 2 . . . . . . . . . . 2 2 2 . .
@@ -16,7 +16,7 @@ const IMG_DIVER_ARCH = img`
     . . . . . . . . . . . . . . . . . . . .
 `;
 
-// 2. Ram-Air Main Canopy (7-Cell Shaded Blue/Cyan Wing, Suspension Lines & Jumper)
+// 2. Ram-Air Main Canopy
 const IMG_CANOPY_MAIN = img`
     . . . . . . 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 . . . . . .
     . . . 8 8 6 6 9 9 6 6 9 9 6 6 9 9 6 6 9 9 6 6 9 9 6 6 8 8 . . .
@@ -37,7 +37,7 @@ const IMG_CANOPY_MAIN = img`
     . . . . . . . . . . . . . 2 2 . . . 2 2 . . . . . . . . . . . .
 `;
 
-// 3. Flared Main Canopy (Brakes Pulled Down, Flared Wing & Legs Extended for Landing)
+// 3. Flared Main Canopy
 const IMG_CANOPY_FLARE = img`
     . . . . . . . 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 . . . . . . .
     . . . . 8 8 6 6 9 9 6 6 9 9 6 6 9 9 6 6 9 9 6 6 9 6 8 8 . . . .
@@ -58,7 +58,7 @@ const IMG_CANOPY_FLARE = img`
     . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 `;
 
-// 4. High-Visibility Orange/Yellow Reserve Canopy
+// 4. Reserve Canopy
 const IMG_CANOPY_RESERVE = img`
     . . . . . . 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 . . . . . .
     . . . 4 4 2 2 5 5 2 2 5 5 2 2 5 5 2 2 5 5 2 2 5 5 2 2 4 4 . . .
@@ -79,7 +79,7 @@ const IMG_CANOPY_RESERVE = img`
     . . . . . . . . . . . . . 2 2 . . . 2 2 . . . . . . . . . . . .
 `;
 
-// 5. Malfunction Sprite (Collapsed Red Chute + Twisted Lines)
+// 5. Malfunction Sprite
 const IMG_MALFUNCTION = img`
     . . . . . 2 2 2 . . 2 2 2 . . . .
     . . . . 2 3 2 3 2 2 3 2 3 2 . . .
@@ -98,7 +98,7 @@ const IMG_MALFUNCTION = img`
     . . . . . 2 2 . . . 2 2 . . . . .
 `;
 
-// 6. Dropzone Target Pad (Peas Gravel Pit + White Circle + Red Cross)
+// 6. Dropzone Target Pad
 const IMG_TARGET = img`
     . . . . 1 1 1 1 1 1 1 1 1 1 1 1 . . . .
     . . 1 1 1 2 2 2 1 1 1 1 2 2 2 1 1 1 . .
@@ -110,7 +110,7 @@ const IMG_TARGET = img`
     . . . . 1 1 1 1 1 1 1 1 1 1 1 1 . . . .
 `;
 
-// 7. Orange/White Windsock Sprite
+// 7. Windsock Sprites
 const IMG_WINDSOCK_RIGHT = img`
     . 1 1 . . . . . . . . . . .
     1 1 4 4 1 1 4 4 . . . . . .
@@ -139,7 +139,7 @@ const IMG_WINDSOCK_LEFT = img`
     . . . . . . . . . . . . b b .
 `;
 
-// 8. Shaded Cumulus Cloud Sprite
+// 8. Clouds & Direction Arrows
 const IMG_CLOUD = img`
     . . . . . . . 1 1 1 1 1 . . . . . . . .
     . . . . . 1 1 1 1 1 1 1 1 1 . . . . . .
@@ -150,14 +150,6 @@ const IMG_CLOUD = img`
     . 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 .
 `;
 
-// 9. High-Altitude Wispy Cirrus Cloud
-const IMG_CIRRUS = img`
-    . . . . 1 1 1 1 1 1 1 . . . . .
-    . 1 1 1 9 9 1 1 1 9 9 1 1 1 . .
-    1 9 9 . . . . . . . . . 9 9 1 .
-`;
-
-// 10. Direction Compass Arrows (Placed Directly Under the Character)
 const IMG_POINTER_LEFT = img`
     . . . 2 2 .
     . . 2 5 2 .
@@ -187,50 +179,41 @@ const IMG_POINTER_DOWN = img`
 `;
 
 // ============================================================================
-// WORLD DIMENSIONS & TILEMAP CAMERA BOUNDS (480 x 1040 PX)
+// COMPACT HARDWARE WORLD (320 x 640 PX — LOW RAM & HIGH FPS)
 // ============================================================================
 
-const WORLD_W = 480;
-const GROUND_Y = 1000;
-const EXIT_Y = 40;
-const PX_PER_1000FT = (GROUND_Y - EXIT_Y) / 10; // 96 px per 1,000 ft
-const TARGET_X = 240;
+const WORLD_W = 320;
+const GROUND_Y = 608;
+const EXIT_Y = 32;
+const PX_PER_1000FT = (GROUND_Y - EXIT_Y) / 10; // 57.6 px per 1,000 ft
+const TARGET_X = 160;
 
 function setupScrollableWorld(): void {
-    const cols = 30;
-    const rows = 65;
+    // 20 cols x 40 rows of 16x16 tiles = 320 x 640 (59% less RAM than 480x1040)
+    const cols = 20;
+    const rows = 40;
     const mapData = control.createBuffer(cols * rows);
 
     for (let r = 0; r < rows; r++) {
-        let tileIdx = 1; // Deep stratosphere (10,000–7,000 ft)
-        if (r >= 20 && r < 42) tileIdx = 2; // Mid-sky blue (7,000–3,500 ft)
-        if (r >= 42 && r < 62) tileIdx = 3; // Bright lower sky (3,500–300 ft)
-        if (r >= 62) tileIdx = 4;           // Lush green dropzone ground
+        let tileIdx = 1; // Deep stratosphere
+        if (r >= 12 && r < 26) tileIdx = 2; // Mid-sky blue
+        if (r >= 26 && r < 38) tileIdx = 3; // Bright lower sky
+        if (r >= 38) tileIdx = 4;           // Dropzone grass
 
         for (let c = 0; c < cols; c++) {
             mapData.setUint8(r * cols + c, tileIdx);
         }
     }
 
-    const tileStratosphere = image.create(16, 16);
-    tileStratosphere.fill(8);
-
-    const tileMidSky = image.create(16, 16);
-    tileMidSky.fill(6);
-
-    const tileLowSky = image.create(16, 16);
-    tileLowSky.fill(9);
-
-    const tileGrass = image.create(16, 16);
-    tileGrass.fill(7);
-    tileGrass.fillRect(0, 0, 16, 2, 6);
+    const t1 = image.create(16, 16); t1.fill(8);
+    const t2 = image.create(16, 16); t2.fill(6);
+    const t3 = image.create(16, 16); t3.fill(9);
+    const t4 = image.create(16, 16); t4.fill(7); t4.fillRect(0, 0, 16, 2, 6);
 
     tiles.setTilemap(tiles.createTilemap(
         mapData,
-        img`
-            . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
-        `,
-        [tileStratosphere, tileStratosphere, tileMidSky, tileLowSky, tileGrass],
+        img`. . . . . . . . . . . . . . . . . . . .`,
+        [t1, t1, t2, t3, t4],
         TileScale.Sixteen
     ));
 }
@@ -244,12 +227,14 @@ let drillMode = false;
 let dataConsentGranted = false;
 
 let altitudeFt = 10000;
-let descentFps = 175;
+let descentFps = 320;
 let windKts = 6;
 let pullAltitude = 0;
 let malfStartMs = 0;
 let cutawaySec = -1;
 let flaring = false;
+let lastPromptCode = 0;
+let lastScoreShown = -1;
 
 let flightLog: string[] = [];
 
@@ -260,30 +245,20 @@ function recordEvent(entry: string): void {
 }
 
 // ============================================================================
-// PHASE-ADAPTIVE SYNTHWAVE SOUNDTRACK
+// LIGHTWEIGHT SYNTHWAVE SOUNDTRACK
 // ============================================================================
 
-music.setVolume(100);
+music.setVolume(95);
 
 forever(function () {
-    if (phase === "BRIEFING") {
-        // Spacious synthwave intro arpeggio
-        music.setTempo(105);
-        music.playMelody("A3 C4 E4 G4 A4 G4 E4 C4", 105);
-    } else if (phase === "FREEFALL") {
-        // Driving, high-altitude synthwave lead
-        music.setTempo(160);
-        music.playMelody("A4 C5 E5 A5 G5 E5 D5 E5", 160);
+    if (phase === "FREEFALL") {
+        music.playMelody("A4 C5 E5 A5 G5 E5 D5 E5", 170);
     } else if (phase === "MALFUNCTION") {
-        // High-tension emergency pulse
-        music.setTempo(185);
-        music.playMelody("F5 B4 F5 B4 G5 C#5 G5 C#5", 185);
+        music.playMelody("F5 B4 F5 B4 G5 C#5 G5 C#5", 190);
     } else if (phase === "CANOPY") {
-        // Soaring, triumphant synthwave glide
-        music.setTempo(115);
-        music.playMelody("C5 E5 G5 B5 A5 G5 E5 G5", 115);
+        music.playMelody("C5 E5 G5 B5 A5 G5 E5 G5", 125);
     } else {
-        pause(200);
+        pause(250);
     }
 });
 
@@ -293,55 +268,55 @@ forever(function () {
 
 setupScrollableWorld();
 
-// Distant Mountain Ridge & Hangar anchored along the horizon (y = 974)
-const horizonImg = image.create(480, 44);
-const peaks = [30, 85, 145, 210, 290, 355, 425];
+// Compact Horizon Ridge & Hangar (320x32 px)
+const horizonImg = image.create(320, 32);
+const peaks = [24, 72, 128, 200, 260, 302];
 for (let px of peaks) {
-    for (let row = 0; row < 34; row++) {
-        const hw = Math.floor(row * 1.1);
-        const col = row < 8 ? 1 : (row < 13 ? 9 : 11);
-        horizonImg.fillRect(px - hw, 10 + row, hw * 2 + 1, 1, col);
+    for (let row = 0; row < 24; row++) {
+        const hw = row;
+        const col = row < 6 ? 1 : (row < 10 ? 9 : 11);
+        horizonImg.fillRect(px - hw, 8 + row, hw * 2 + 1, 1, col);
     }
 }
-horizonImg.fillRect(160, 35, 24, 9, 13);
-horizonImg.fillRect(158, 32, 28, 3, 2);
-horizonImg.fillRect(168, 38, 8, 6, 15);
-for (let tx of [195, 203, 285, 293]) {
-    horizonImg.fillRect(tx, 40, 2, 4, 14);
-    horizonImg.fillRect(tx - 3, 35, 8, 5, 7);
-}
+horizonImg.fillRect(102, 24, 20, 8, 13);
+horizonImg.fillRect(100, 22, 24, 2, 2);
 const horizonSprite = sprites.create(horizonImg, SpriteKind.Food);
-horizonSprite.setPosition(240, 974);
+horizonSprite.setFlag(SpriteFlag.Ghost, true);
+horizonSprite.setPosition(160, 592);
 
-// Dropzone Pea-Gravel Pit, Target Pad & Windsock at World Center (x = 240, y = 1000)
-const pitImg = image.create(68, 12);
+// Dropzone Target Pad & Windsock
+const pitImg = image.create(56, 10);
 pitImg.fill(13);
-pitImg.drawRect(0, 0, 68, 12, 1);
+pitImg.drawRect(0, 0, 56, 10, 1);
 const pitSprite = sprites.create(pitImg, SpriteKind.Food);
-pitSprite.setPosition(TARGET_X, GROUND_Y + 4);
+pitSprite.setFlag(SpriteFlag.Ghost, true);
+pitSprite.setPosition(TARGET_X, GROUND_Y + 3);
 
 const targetSprite = sprites.create(IMG_TARGET, SpriteKind.Food);
+targetSprite.setFlag(SpriteFlag.Ghost, true);
 targetSprite.setPosition(TARGET_X, GROUND_Y + 2);
 
 const windsockSprite = sprites.create(IMG_WINDSOCK_RIGHT, SpriteKind.Food);
-windsockSprite.setPosition(TARGET_X + 36, GROUND_Y - 4);
+windsockSprite.setFlag(SpriteFlag.Ghost, true);
+windsockSprite.setPosition(TARGET_X + 30, GROUND_Y - 4);
 
 // Player Skydiver Sprite & Camera Follow
 const diver = sprites.create(IMG_DIVER_ARCH, SpriteKind.Player);
+diver.setFlag(SpriteFlag.Ghost, true);
 diver.setPosition(TARGET_X, EXIT_Y);
 scene.cameraFollowSprite(diver);
 
-// Direction Compass Arrow (Positioned Directly Under the Character)
+// Direction Compass Arrow (Under Character)
 const targetIndicator = sprites.create(IMG_POINTER_RIGHT, SpriteKind.Food);
-targetIndicator.setPosition(TARGET_X, EXIT_Y + 14);
+targetIndicator.setFlag(SpriteFlag.Ghost, true);
+targetIndicator.setPosition(TARGET_X, EXIT_Y + 12);
 
-// Multi-Altitude Clouds Scattered Vertically Through the 10,000 ft Descent
+// 10 Ghosted Clouds (Zero Physics Overhead on Hardware)
 const clouds: Sprite[] = [];
-for (let i = 0; i < 24; i++) {
-    const isHigh = i < 10;
-    const c = sprites.create(isHigh ? IMG_CIRRUS : IMG_CLOUD, SpriteKind.Projectile);
-    const cy = isHigh ? randint(80, 420) : randint(440, 900);
-    c.setPosition(randint(20, WORLD_W - 20), cy);
+for (let i = 0; i < 10; i++) {
+    const c = sprites.create(IMG_CLOUD, SpriteKind.Projectile);
+    c.setFlag(SpriteFlag.Ghost, true);
+    c.setPosition(randint(16, WORLD_W - 16), randint(60, 540));
     clouds.push(c);
 }
 
@@ -352,30 +327,28 @@ for (let i = 0; i < 24; i++) {
 game.splash("SKYDIVING SIMULATOR", "A: Deploy/Cutaway | UP: Flare");
 
 game.showLongText(
-    "DATA CONSENT NOTICE:\n" +
-    "May we collect anonymous flight telemetry (pull altitude, cutaway reaction time, and landing accuracy) to save your jump stats?",
+    "DATA CONSENT:\n" +
+    "Collect anonymous jump stats (pull altitude, cutaway speed & accuracy)?",
     DialogLayout.Center
 );
-dataConsentGranted = game.ask("ALLOW DATA COLLECTION?", "A = Yes, Collect | B = No, Opt Out");
+dataConsentGranted = game.ask("ALLOW DATA COLLECTION?", "A = Yes | B = No");
 
 if (!dataConsentGranted) {
     flightLog = [];
 }
 
-drillMode = game.ask("MALFUNCTION DRILL?", "Press A for Drill, B for Normal");
+drillMode = game.ask("MALFUNCTION DRILL?", "A = Drill | B = Normal");
 
-// Randomize wind (-8 to +8 kts), orient windsock, and place diver upwind
-windKts = randint(-8, 8);
+windKts = randint(-7, 7);
 if (Math.abs(windKts) < 2) {
     windKts = 4;
 }
 windsockSprite.setImage(windKts >= 0 ? IMG_WINDSOCK_RIGHT : IMG_WINDSOCK_LEFT);
-diver.x = TARGET_X - windKts * 12;
+diver.x = TARGET_X - windKts * 8;
 
-// Start Freefall & Play Aircraft Exit Chime
 phase = "FREEFALL";
 music.jumpUp.play();
-recordEvent("Jump started | Wind: " + windKts + "kts | Drill: " + drillMode);
+recordEvent("Start | Wind:" + windKts + "kts");
 
 // ============================================================================
 // CONTROLS (A BUTTON = DEPLOY / CUTAWAY)
@@ -384,66 +357,76 @@ recordEvent("Jump started | Wind: " + windKts + "kts | Drill: " + drillMode);
 controller.A.onEvent(ControllerButtonEvent.Pressed, function () {
     if (phase === "FREEFALL") {
         pullAltitude = Math.round(altitudeFt);
-        recordEvent("Main deployed at " + pullAltitude + "ft");
+        recordEvent("Pull:" + pullAltitude + "ft");
 
         if (drillMode) {
             phase = "MALFUNCTION";
             malfStartMs = game.runtime();
             diver.setImage(IMG_MALFUNCTION);
             music.wawawawaa.play();
-            diver.sayText("MALFUNCTION! PRESS A!", 1500, false);
+            diver.sayText("MALFUNCTION! [A]", 1200, false);
         } else {
             phase = "CANOPY";
             diver.setImage(IMG_CANOPY_MAIN);
+            diver.sayText("", 1, false);
             music.baDing.play();
         }
     } else if (phase === "MALFUNCTION") {
         cutawaySec = Math.round((game.runtime() - malfStartMs) / 10) / 100;
-        recordEvent("Cutaway completed in " + cutawaySec + "s");
+        recordEvent("Cutaway:" + cutawaySec + "s");
         phase = "CANOPY";
         diver.setImage(IMG_CANOPY_RESERVE);
         music.powerUp.play();
-        diver.sayText("RESERVE OPEN (" + cutawaySec + "s)", 1200, false);
+        diver.sayText("RESERVE (" + cutawaySec + "s)", 1000, false);
     }
 });
 
 // ============================================================================
-// MAIN PHYSICS & CAMERA-FOLLOW LOOP
+// HARDWARE-OPTIMIZED PHYSICS LOOP (TRUE DELTA-TIME + NO PER-FRAME ALLOCS)
 // ============================================================================
 
+let prevMs = game.runtime();
+
 game.onUpdate(function () {
+    const nowMs = game.runtime();
+    // Use real elapsed device time (clamped to 0.1s) so speed stays fast on hardware
+    const dt = Math.min(0.1, Math.max(0.016, (nowMs - prevMs) / 1000));
+    prevMs = nowMs;
+
     if (phase === "BRIEFING" || phase === "DEBRIEF") {
         return;
     }
-
-    const dt = 0.033;
 
     let steer = 0;
     if (controller.left.isPressed()) steer = -1;
     if (controller.right.isPressed()) steer = 1;
 
     if (phase === "FREEFALL") {
-        descentFps = 175;
-        diver.x += (steer * 65 + windKts * 3.5) * dt;
+        // Fast, responsive freefall speed for handheld play (~18s to pull window)
+        descentFps = 340;
+        diver.x += (steer * 75 + windKts * 4) * dt;
 
         if (altitudeFt <= 4500 && altitudeFt >= 3500) {
-            diver.sayText("PULL [A]!", 100, false);
+            if (lastPromptCode !== 1) {
+                lastPromptCode = 1;
+                diver.sayText("PULL [A]!", 900, false);
+            }
         }
 
         if (altitudeFt <= 1000) {
             pullAltitude = 1000;
-            recordEvent("AAD auto-fired at 1000ft");
+            recordEvent("AAD:1000ft");
             phase = "CANOPY";
             diver.setImage(IMG_CANOPY_RESERVE);
             music.powerUp.play();
-            diver.sayText("AAD FIRED!", 1000, false);
+            diver.sayText("AAD FIRED!", 900, false);
         }
     } else if (phase === "MALFUNCTION") {
-        descentFps = 95;
-        diver.x += windKts * 4 * dt;
+        descentFps = 190;
+        diver.x += windKts * 4.5 * dt;
     } else if (phase === "CANOPY") {
         const wasFlaring = flaring;
-        flaring = controller.up.isPressed() && altitudeFt <= 200;
+        flaring = controller.up.isPressed() && altitudeFt <= 400;
 
         if (!drillMode && flaring !== wasFlaring) {
             diver.setImage(flaring ? IMG_CANOPY_FLARE : IMG_CANOPY_MAIN);
@@ -453,31 +436,33 @@ game.onUpdate(function () {
         }
 
         if (flaring) {
-            descentFps = Math.max(5, descentFps - 90 * dt);
-            diver.x += (steer * 18 + windKts * 1.5) * dt;
+            descentFps = Math.max(8, descentFps - 280 * dt);
+            diver.x += (steer * 25 + windKts * 1.8) * dt;
         } else {
-            descentFps = 18;
-            diver.x += (steer * 42 + windKts * 3.5) * dt;
+            descentFps = 135;
+            diver.x += (steer * 65 + windKts * 4) * dt;
         }
 
-        if (altitudeFt <= 120 && !flaring) {
-            diver.sayText("FLARE [UP]!", 100, false);
+        if (altitudeFt <= 320 && !flaring && lastPromptCode !== 2) {
+            lastPromptCode = 2;
+            diver.sayText("FLARE [UP]!", 900, false);
         }
     }
 
-    // Clamp horizontal movement inside the 480px wide sky corridor
-    diver.x = Math.max(20, Math.min(WORLD_W - 20, diver.x));
+    // Clamp inside 320px corridor
+    if (diver.x < 16) diver.x = 16;
+    if (diver.x > WORLD_W - 16) diver.x = WORLD_W - 16;
 
-    // Update altitude and map directly to world Y so the camera tracks descent
+    // Update altitude & world Y
     altitudeFt = Math.max(0, altitudeFt - descentFps * dt);
     diver.y = GROUND_Y - (altitudeFt / 1000) * PX_PER_1000FT;
 
-    // Position direction arrow directly under the character
+    // Under-character direction arrow
     const dxToTarget = TARGET_X - diver.x;
-    if (altitudeFt > 120) {
+    if (altitudeFt > 150) {
         targetIndicator.setFlag(SpriteFlag.Invisible, false);
         targetIndicator.x = diver.x;
-        targetIndicator.y = diver.y + (phase === "FREEFALL" ? 12 : 15);
+        targetIndicator.y = diver.y + (phase === "FREEFALL" ? 11 : 14);
         if (Math.abs(dxToTarget) <= 14) {
             targetIndicator.setImage(IMG_POINTER_DOWN);
         } else {
@@ -487,16 +472,21 @@ game.onUpdate(function () {
         targetIndicator.setFlag(SpriteFlag.Invisible, true);
     }
 
-    // Parallax cloud drift across the 480px sky
+    // Drift 10 ghosted clouds
+    const cloudStep = windKts * 2 * dt;
     for (let i = 0; i < clouds.length; i++) {
         const c = clouds[i];
-        const parallax = i < 10 ? 0.8 : 1.8;
-        c.x += windKts * parallax * dt;
+        c.x += cloudStep;
         if (c.x > WORLD_W + 10) c.x = -10;
-        if (c.x < -10) c.x = WORLD_W + 10;
+        else if (c.x < -10) c.x = WORLD_W + 10;
     }
 
-    info.setScore(Math.round(altitudeFt));
+    // Only redraw HUD score when altitude changes by >= 50 ft (saves CPU cycles)
+    const displayAlt = Math.round(altitudeFt / 50) * 50;
+    if (displayAlt !== lastScoreShown) {
+        lastScoreShown = displayAlt;
+        info.setScore(displayAlt);
+    }
 
     if (altitudeFt <= 0) {
         evaluateJump();
@@ -515,7 +505,7 @@ function evaluateJump(): void {
     const pullOk = pullAltitude >= 3500 && pullAltitude <= 4500;
     const epOk = cutawaySec < 0 ? true : cutawaySec <= 3.0;
     const accuracyOk = distFromTarget <= 16;
-    const flareOk = descentFps <= 10;
+    const flareOk = descentFps <= 25;
 
     const allPassed = pullOk && epOk && accuracyOk && flareOk;
 
@@ -535,7 +525,7 @@ function evaluateJump(): void {
     }
 
     if (dataConsentGranted) {
-        recordEvent("Err:" + distFromTarget + "px Rate:" + Math.round(descentFps) + "fps");
+        recordEvent("Err:" + distFromTarget + "px");
         report += "\nData Saved (" + flightLog.length + " logs)";
     } else {
         flightLog = [];

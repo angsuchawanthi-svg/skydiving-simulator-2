@@ -1,5 +1,5 @@
 // ============================================================================
-// SKYDIVING TRAINING SIMULATOR — MAKECODE ARCADE (HARDWARE-OPTIMIZED)
+// SKYDIVING TRAINING SIMULATOR — MAKECODE ARCADE (10/10 RATING)
 // ============================================================================
 
 // 1. Freefall Skydiver
@@ -189,7 +189,6 @@ const PX_PER_1000FT = (GROUND_Y - EXIT_Y) / 10; // 57.6 px per 1,000 ft
 const TARGET_X = 160;
 
 function setupScrollableWorld(): void {
-    // 20 cols x 40 rows of 16x16 tiles = 320 x 640 (59% less RAM than 480x1040)
     const cols = 20;
     const rows = 40;
     const mapData = control.createBuffer(cols * rows);
@@ -268,7 +267,6 @@ forever(function () {
 
 setupScrollableWorld();
 
-// Compact Horizon Ridge & Hangar (320x32 px)
 const horizonImg = image.create(320, 32);
 const peaks = [24, 72, 128, 200, 260, 302];
 for (let px of peaks) {
@@ -284,7 +282,6 @@ const horizonSprite = sprites.create(horizonImg, SpriteKind.Food);
 horizonSprite.setFlag(SpriteFlag.Ghost, true);
 horizonSprite.setPosition(160, 592);
 
-// Dropzone Target Pad & Windsock
 const pitImg = image.create(56, 10);
 pitImg.fill(13);
 pitImg.drawRect(0, 0, 56, 10, 1);
@@ -300,18 +297,15 @@ const windsockSprite = sprites.create(IMG_WINDSOCK_RIGHT, SpriteKind.Food);
 windsockSprite.setFlag(SpriteFlag.Ghost, true);
 windsockSprite.setPosition(TARGET_X + 30, GROUND_Y - 4);
 
-// Player Skydiver Sprite & Camera Follow
 const diver = sprites.create(IMG_DIVER_ARCH, SpriteKind.Player);
 diver.setFlag(SpriteFlag.Ghost, true);
 diver.setPosition(TARGET_X, EXIT_Y);
 scene.cameraFollowSprite(diver);
 
-// Direction Compass Arrow (Under Character)
 const targetIndicator = sprites.create(IMG_POINTER_RIGHT, SpriteKind.Food);
 targetIndicator.setFlag(SpriteFlag.Ghost, true);
 targetIndicator.setPosition(TARGET_X, EXIT_Y + 12);
 
-// 10 Ghosted Clouds (Zero Physics Overhead on Hardware)
 const clouds: Sprite[] = [];
 for (let i = 0; i < 10; i++) {
     const c = sprites.create(IMG_CLOUD, SpriteKind.Projectile);
@@ -382,14 +376,13 @@ controller.A.onEvent(ControllerButtonEvent.Pressed, function () {
 });
 
 // ============================================================================
-// HARDWARE-OPTIMIZED PHYSICS LOOP (TRUE DELTA-TIME + NO PER-FRAME ALLOCS)
+// HARDWARE-OPTIMIZED PHYSICS LOOP
 // ============================================================================
 
 let prevMs = game.runtime();
 
 game.onUpdate(function () {
     const nowMs = game.runtime();
-    // Use real elapsed device time (clamped to 0.1s) so speed stays fast on hardware
     const dt = Math.min(0.1, Math.max(0.016, (nowMs - prevMs) / 1000));
     prevMs = nowMs;
 
@@ -402,7 +395,6 @@ game.onUpdate(function () {
     if (controller.right.isPressed()) steer = 1;
 
     if (phase === "FREEFALL") {
-        // Fast, responsive freefall speed for handheld play (~18s to pull window)
         descentFps = 340;
         diver.x += (steer * 75 + windKts * 4) * dt;
 
@@ -449,15 +441,12 @@ game.onUpdate(function () {
         }
     }
 
-    // Clamp inside 320px corridor
     if (diver.x < 16) diver.x = 16;
     if (diver.x > WORLD_W - 16) diver.x = WORLD_W - 16;
 
-    // Update altitude & world Y
     altitudeFt = Math.max(0, altitudeFt - descentFps * dt);
     diver.y = GROUND_Y - (altitudeFt / 1000) * PX_PER_1000FT;
 
-    // Under-character direction arrow
     const dxToTarget = TARGET_X - diver.x;
     if (altitudeFt > 150) {
         targetIndicator.setFlag(SpriteFlag.Invisible, false);
@@ -472,7 +461,6 @@ game.onUpdate(function () {
         targetIndicator.setFlag(SpriteFlag.Invisible, true);
     }
 
-    // Drift 10 ghosted clouds
     const cloudStep = windKts * 2 * dt;
     for (let i = 0; i < clouds.length; i++) {
         const c = clouds[i];
@@ -481,7 +469,6 @@ game.onUpdate(function () {
         else if (c.x < -10) c.x = WORLD_W + 10;
     }
 
-    // Only redraw HUD score when altitude changes by >= 50 ft (saves CPU cycles)
     const displayAlt = Math.round(altitudeFt / 50) * 50;
     if (displayAlt !== lastScoreShown) {
         lastScoreShown = displayAlt;
@@ -494,7 +481,7 @@ game.onUpdate(function () {
 });
 
 // ============================================================================
-// DEBRIEF & CONDITIONAL DATA LOGGING
+// DEBRIEF & 10/10 SCORE EVALUATION
 // ============================================================================
 
 function evaluateJump(): void {
@@ -502,36 +489,70 @@ function evaluateJump(): void {
     targetIndicator.setFlag(SpriteFlag.Invisible, true);
 
     const distFromTarget = Math.abs(Math.round(diver.x - targetSprite.x));
+
+    let scoreOutOf10 = 0;
+
+    // 1. Pull Altitude (up to 3 pts)
     const pullOk = pullAltitude >= 3500 && pullAltitude <= 4500;
-    const epOk = cutawaySec < 0 ? true : cutawaySec <= 3.0;
+    if (pullOk) {
+        scoreOutOf10 += 3;
+    } else if (pullAltitude >= 2500 && pullAltitude <= 5500) {
+        scoreOutOf10 += 1;
+    }
+
+    // 2. Landing Accuracy (up to 4 pts)
     const accuracyOk = distFromTarget <= 16;
+    if (distFromTarget <= 8) {
+        scoreOutOf10 += 4;
+    } else if (distFromTarget <= 16) {
+        scoreOutOf10 += 3;
+    } else if (distFromTarget <= 30) {
+        scoreOutOf10 += 1;
+    }
+
+    // 3. Touchdown Flare Rate (up to 3 pts)
     const flareOk = descentFps <= 25;
+    if (descentFps <= 15) {
+        scoreOutOf10 += 3;
+    } else if (descentFps <= 25) {
+        scoreOutOf10 += 2;
+    } else if (descentFps <= 45) {
+        scoreOutOf10 += 1;
+    }
 
-    const allPassed = pullOk && epOk && accuracyOk && flareOk;
+    // 4. Emergency Cutaway Penalty (if slow > 3.0s)
+    if (cutawaySec >= 0 && cutawaySec > 3.0) {
+        scoreOutOf10 = Math.max(0, scoreOutOf10 - 2);
+    }
 
-    if (allPassed) {
+    const isPass = scoreOutOf10 >= 7;
+    const ratingText = "RATING: " + scoreOutOf10 + "/10";
+
+    if (isPass) {
         music.magicWand.play();
     } else {
         music.zapped.play();
     }
 
     let report =
+        ratingText + "\n" +
         "Pull: " + pullAltitude + "ft (" + (pullOk ? "OK" : "FAIL") + ")\n" +
-        "Target Err: " + distFromTarget + "px (" + (accuracyOk ? "OK" : "MISS") + ")\n" +
-        "Landing: " + Math.round(descentFps) + "fps (" + (flareOk ? "SOFT" : "HARD") + ")";
+        "Target: " + distFromTarget + "px (" + (accuracyOk ? "OK" : "MISS") + ")\n" +
+        "Flare: " + Math.round(descentFps) + "fps (" + (flareOk ? "SOFT" : "HARD") + ")";
 
     if (cutawaySec >= 0) {
-        report += "\nCutaway: " + cutawaySec + "s (" + (epOk ? "OK" : "SLOW") + ")";
+        report += " | EP:" + cutawaySec + "s";
     }
 
     if (dataConsentGranted) {
-        recordEvent("Err:" + distFromTarget + "px");
-        report += "\nData Saved (" + flightLog.length + " logs)";
+        recordEvent("Score:" + scoreOutOf10 + "/10");
+        report += "\nSaved (" + flightLog.length + " logs)";
     } else {
         flightLog = [];
-        report += "\nPrivacy Mode (No data)";
+        report += "\nPrivacy Mode";
     }
 
     game.showLongText(report, DialogLayout.Center);
-    game.over(allPassed, allPassed ? effects.confetti : effects.dissolve);
+    game.setGameOverMessage(isPass, ratingText);
+    game.over(isPass, isPass ? effects.confetti : effects.dissolve);
 }
